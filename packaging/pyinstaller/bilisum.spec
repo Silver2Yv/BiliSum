@@ -93,6 +93,10 @@ binaries = []
 
 datas = []
 datas += [(str(WEB_STATIC_DIR), "web/static")]
+datas += [(
+    str(ROOT / "apps" / "service" / "src" / "video_sum_service" / "assets" / "asr_test_zh.wav"),
+    "video_sum_service/assets",
+)]
 # 使用过滤函数收集 runtime 文件，排除不需要的包
 datas += collect_runtime_files(RUNTIME_SEED_DIR, "runtime/base", RUNTIME_EXCLUDE_PACKAGES)
 if BIN_DIR.exists():
@@ -112,6 +116,7 @@ datas += [(str(ROOT / "apps" / "service" / "src" / "video_sum_service" / "probe_
 
 hiddenimports = []
 hiddenimports += collect_submodules("video_sum_service")
+hiddenimports += ["video_sum_service.assets"]
 hiddenimports += collect_submodules("video_sum_core")
 hiddenimports += collect_submodules("video_sum_infra")
 hiddenimports += collect_submodules("yt_dlp")
