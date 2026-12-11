@@ -3167,7 +3167,7 @@ export function SettingsPage({
                     >
                       <span className="settings-input-label">多模态 ASR Base URL</span>
                       <input className="settings-input-field" value={form.multimodal_asr_base_url} onChange={(e) => updateForm({ ...form, multimodal_asr_base_url: e.target.value })} placeholder="https://api.example.com/v1" />
-                      <span className="settings-input-caption">支持 OpenAI 兼容的多模态 API 地址。</span>
+                      <span className="settings-input-caption">OpenAI 兼容接口填写 Base URL；百炼千问 ASR 填写业务空间域名。</span>
                     </label>
                     <label
                       className={`settings-input-group settings-focus-target ${activeFocusTarget === "multimodal_asr_api_key" ? "is-highlighted" : ""}`}
@@ -3179,7 +3179,7 @@ export function SettingsPage({
                     <label className="settings-input-group" ref={registerFocusTarget("multimodal_asr_model") as (node: HTMLLabelElement | null) => void}>
                       <span className="settings-input-label">多模态 ASR 模型</span>
                       <input className="settings-input-field" value={form.multimodal_asr_model} onChange={(e) => updateForm({ ...form, multimodal_asr_model: e.target.value })} placeholder="mimo-v2-omni" />
-                      <span className="settings-input-caption">使用支持音频输入的多模态模型进行语音转文字。</span>
+                      <span className="settings-input-caption">百炼专用模型：qwen-audio-3.1-asr-flash、qwen-audio-3.1-asr-flash-filetrans、qwen3-asr-flash。</span>
                     </label>
                     <label className="settings-input-group" ref={registerFocusTarget("multimodal_asr_chunk_duration_seconds") as (node: HTMLLabelElement | null) => void}>
                       <span className="settings-input-label">多模态切片时长（秒）</span>

@@ -69,6 +69,7 @@ from video_sum_core.pipeline.base import (
     PipelineRunner,
     PipelineTranscription,
 )
+from video_sum_core.qwen_asr import FILETRANS_MODEL, SYNC_MODELS, QwenAsr
 from video_sum_core.utils import ensure_directory, normalize_video_url, sanitize_filename
 
 logger = logging.getLogger("video_sum_core.pipeline.real")
@@ -1293,7 +1294,7 @@ class RealPipelineRunner(PipelineRunner):
         import subprocess
         import tempfile
 
-        base_url = (self._settings.multimodal_asr_base_url or "").rstrip("/")
+        base_url = (self._settings.multimodal_asr_base_url or "").strip().rstrip("/")
         model_name = (self._settings.multimodal_asr_model or "").strip()
         api_key = (self._settings.multimodal_asr_api_key or "").strip()
         if not base_url:
@@ -1309,8 +1310,23 @@ class RealPipelineRunner(PipelineRunner):
             {"provider": "multimodal", "model": model_name},
         )
 
+        if model_name == FILETRANS_MODEL:
+            with httpx.Client(timeout=120) as client, audio_path.open("rb") as audio:
+                result = QwenAsr(client, base_url, model_name, api_key).transcribe_file(
+                    audio, audio_path.suffix.lower()
+                )
+            if not result.text:
+                raise VideoSumError("百炼 ASR 转写结果为空。")
+            segments = result.segments or self._build_fallback_segments_from_transcript(
+                result.text, float(duration or 0)
+            )
+            return result.text, segments
+
         # Audio chunking config
         CHUNK_DURATION_SECONDS = max(30, int(self._settings.multimodal_asr_chunk_duration_seconds or 180))
+        qwen_sync = model_name in SYNC_MODELS
+        if qwen_sync:
+            CHUNK_DURATION_SECONDS = min(CHUNK_DURATION_SECONDS, 298)  # With overlap, at most 300s.
         total_duration = float(duration or 0)
         ffmpeg_exe = ffmpeg_location()
         ffprobe_exe = None
@@ -1349,7 +1365,10 @@ class RealPipelineRunner(PipelineRunner):
 
         # Determine if chunking is needed (> 6 minutes or file > 15MB)
         file_size = audio_path.stat().st_size
-        needs_chunking = (total_duration > 360) or (file_size > 15 * 1024 * 1024)
+        max_single_chunk_bytes = (7 if qwen_sync else 12) * 1024 * 1024
+        needs_chunking = total_duration > (300 if qwen_sync else 360) or file_size > (
+            max_single_chunk_bytes if qwen_sync else 15 * 1024 * 1024
+        )
         if needs_chunking and ffmpeg_exe is None:
             raise VideoSumError("FFmpeg is unavailable, cannot split audio for multimodal ASR.")
         if needs_chunking and total_duration <= 0:
@@ -1365,7 +1384,6 @@ class RealPipelineRunner(PipelineRunner):
             """Send a single audio chunk to the multimodal ASR API with retry on empty response."""
             with chunk_path.open("rb") as f:
                 chunk_data = f.read()
-            chunk_b64 = base64.b64encode(chunk_data).decode("utf-8")
 
             emit(
                 "transcribing",
@@ -1376,7 +1394,7 @@ class RealPipelineRunner(PipelineRunner):
 
             chunk_ext = chunk_path.suffix.lower()
             chunk_mime = mime_map.get(chunk_ext, "audio/wav")
-
+            chunk_b64 = "" if qwen_sync else base64.b64encode(chunk_data).decode("utf-8")
             payload = {
                 "model": model_name,
                 "messages": [
@@ -1408,6 +1426,13 @@ class RealPipelineRunner(PipelineRunner):
 
                 timeout = httpx.Timeout(connect=30.0, read=600.0, write=600.0, pool=30.0)
                 with httpx.Client(timeout=timeout) as client:
+                    if qwen_sync:
+                        transcript = QwenAsr(client, base_url, model_name, api_key).transcribe_audio(
+                            chunk_data, "audio/mpeg" if chunk_ext == ".mp3" else chunk_mime
+                        )
+                        if transcript:
+                            return transcript
+                        continue
                     response = client.post(request_url, headers=headers, json=payload)
 
                 if response.status_code in {401, 403}:
@@ -1437,14 +1462,13 @@ class RealPipelineRunner(PipelineRunner):
             return ""
 
         # Reject oversized single-chunk payloads (> 12MB raw → ~16MB base64)
-        MAX_SINGLE_CHUNK_BYTES = 12 * 1024 * 1024
         all_transcripts: list[tuple[float, float, str]] = []  # (offset, duration, text)
 
         if not needs_chunking:
-            if file_size > MAX_SINGLE_CHUNK_BYTES:
+            if file_size > max_single_chunk_bytes:
                 raise VideoSumError(
                     f"Audio file too large for single-chunk multimodal ASR "
-                    f"({file_size / 1024 / 1024:.1f}MB > {MAX_SINGLE_CHUNK_BYTES / 1024 / 1024:.0f}MB). "
+                    f"({file_size / 1024 / 1024:.1f}MB > {max_single_chunk_bytes / 1024 / 1024:.0f}MB). "
                     f"Please enable chunking by ensuring audio duration is known."
                 )
             # Single chunk - send entire audio

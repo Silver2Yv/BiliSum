@@ -13,6 +13,12 @@ import zlib
 import httpx
 from fastapi import HTTPException
 
+from video_sum_core.errors import (
+    TranscriptionAuthenticationError,
+    TranscriptionConfigurationError,
+    VideoSumError,
+)
+from video_sum_core.qwen_asr import FILETRANS_MODEL, QWEN_ASR_MODELS, QwenAsr
 from video_sum_infra.config import ServiceSettings
 from video_sum_infra.llm import (
     ANTHROPIC_API_VERSION,
@@ -548,6 +554,9 @@ def _probe_multimodal_asr(settings: ServiceSettings) -> dict[str, object]:
     if not model:
         raise HTTPException(status_code=400, detail="请先填写多模态 ASR 模型名称。")
 
+    if model in QWEN_ASR_MODELS:
+        return _probe_qwen_asr(base_url, model, api_key)
+
     request_url = f"{base_url}/chat/completions"
     audio_bytes = build_test_wav_bytes()
     audio_b64 = base64.b64encode(audio_bytes).decode("utf-8")
@@ -613,6 +622,34 @@ def _probe_multimodal_asr(settings: ServiceSettings) -> dict[str, object]:
             if transcript
             else f"多模态 ASR 连接测试成功：{model}（接口已响应，但测试音频未返回文本）"
         ),
+        "model": model,
+        "baseUrl": base_url,
+        "responsePreview": transcript[:120],
+    }
+
+
+def _probe_qwen_asr(base_url: str, model: str, api_key: str) -> dict[str, object]:
+    _, audio, mime_type = load_builtin_asr_test_audio()
+    try:
+        with httpx.Client(timeout=30) as client:
+            qwen = QwenAsr(client, base_url, model, api_key)
+            if model == FILETRANS_MODEL:
+                transcript = qwen.transcribe_file(io.BytesIO(audio), ".wav", wait_seconds=60).text
+            else:
+                transcript = qwen.transcribe_audio(audio, mime_type)
+        if not transcript:
+            raise VideoSumError("测试音频未返回转写文本。")
+    except TranscriptionConfigurationError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except TranscriptionAuthenticationError as exc:
+        raise HTTPException(status_code=401, detail=str(exc)) from exc
+    except VideoSumError as exc:
+        raise HTTPException(status_code=502, detail=str(exc)) from exc
+    except httpx.HTTPError as exc:
+        raise HTTPException(status_code=502, detail="百炼 ASR 连接失败，请检查网络。") from exc
+    return {
+        "ok": True,
+        "message": f"多模态 ASR 连接测试成功：{model}",
         "model": model,
         "baseUrl": base_url,
         "responsePreview": transcript[:120],
