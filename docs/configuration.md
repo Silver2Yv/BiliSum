@@ -60,8 +60,8 @@ VIDEO_SUM_YTDLP_COOKIES_FILE=
 | `VIDEO_SUM_SILICONFLOW_ASR_API_KEY` | 空 | SiliconFlow Key（**必填**） |
 | `VIDEO_SUM_SILICONFLOW_ASR_CHUNK_DURATION_SECONDS` | `1800` | 长音频切片时长 |
 | `VIDEO_SUM_SILICONFLOW_ASR_CONCURRENCY` | `2` | 并发切片数 |
-| `VIDEO_SUM_MULTIMODAL_ASR_BASE_URL` | 空 | 多模态 ASR 端点（OpenAI 兼容） |
-| `VIDEO_SUM_MULTIMODAL_ASR_MODEL` | `mimo-v2-omni` | 多模态模型 |
+| `VIDEO_SUM_MULTIMODAL_ASR_BASE_URL` | 空 | OpenAI 兼容接口的 Base URL，或百炼业务空间的 HTTPS 域名 |
+| `VIDEO_SUM_MULTIMODAL_ASR_MODEL` | `mimo-v2-omni` | 支持音频输入的多模态模型，或下方列出的百炼千问 ASR 模型 |
 | `VIDEO_SUM_MULTIMODAL_ASR_API_KEY` | 空 | 多模态 Key |
 | `VIDEO_SUM_MULTIMODAL_ASR_CHUNK_DURATION_SECONDS` | `180` | 切片时长 |
 | `VIDEO_SUM_MULTIMODAL_ASR_MAX_RETRIES` | `5` | 重试次数 |
@@ -74,6 +74,8 @@ VIDEO_SUM_YTDLP_COOKIES_FILE=
 | `VIDEO_SUM_FUNASR_HUB` | `ms` | 模型源（`ms` ModelScope / `hf` HuggingFace） |
 | `VIDEO_SUM_FUNASR_VAD_MODEL` / `_PUNC_MODEL` / `_SPK_MODEL` / `_HOTWORD` | 见默认 | VAD / 标点 / 说话人 / 热词 |
 | `VIDEO_SUM_PREFER_BILIBILI_SUBTITLE` | `true` | 优先 B 站字幕 |
+
+在支持百炼千问 ASR 的版本中，选择「多模态 ASR」并填写百炼业务空间域名、对应的 API Key 和模型 ID。可选 `qwen-audio-3.1-asr-flash`（同步）、`qwen-audio-3.1-asr-flash-filetrans`（异步，音频会上传至百炼临时存储）或 `qwen3-asr-flash`（OpenAI 兼容）。填写域名即可，BiliSum 会按模型选择接口。先点击「测试 ASR 是否可用」，通过后再保存。
 
 ### LLM 摘要
 
