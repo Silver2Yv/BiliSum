@@ -341,6 +341,7 @@ def runtime_pythonpath_dirs(runtime_channel: str) -> list[Path]:
     candidates.extend(
         [
             runtime_stdlib_dir(runtime_channel),
+            runtime_stdlib_dir(runtime_channel) / "lib-dynload",
             runtime_dir / "DLLs",
             runtime_site_packages_dir(runtime_channel),
             runtime_dir,

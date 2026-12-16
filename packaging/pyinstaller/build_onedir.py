@@ -203,23 +203,39 @@ def make_portable_macos_runtime(runtime_dir: Path) -> None:
         for source in source_lib.glob(pattern):
             shutil.copy2(source, portable_lib_dir / source.name)
 
-    site_packages = site_packages_dir(runtime_python())
+    site_packages = site_packages_dir(portable_runtime_python(runtime_dir))
     pyvenv_cfg = runtime_dir / "pyvenv.cfg"
     if pyvenv_cfg.exists():
         pyvenv_cfg.unlink()
 
-    (runtime_dir / "pythonpath.pth").write_text(
-        "\n".join(
-            [
-                str(portable_stdlib_dir.relative_to(runtime_dir)),
-                str(site_packages.relative_to(runtime_dir)),
-                "",
-            ]
-        ),
-        encoding="utf-8",
-    )
+    entries = macos_runtime_pythonpath_entries(runtime_dir, portable_stdlib_dir, site_packages)
+    (runtime_dir / "pythonpath.pth").write_text("\n".join([*entries, ""]), encoding="utf-8")
     print(f"Prepared portable macOS Python runtime from {python_root} -> {runtime_dir}")
     verify_portable_macos_runtime(runtime_dir)
+
+
+def macos_runtime_pythonpath_entries(
+    runtime_dir: Path,
+    portable_stdlib_dir: Path,
+    site_packages: Path,
+) -> list[str]:
+    """Return the PYTHONPATH entries needed by the relocated macOS runtime.
+
+    Newer python-build-standalone macOS builds ship extension modules (for
+    example ``math``, ``_datetime`` and ``_sqlite3``) in
+    ``stdlib/lib-dynload`` instead of linking them into ``libpython``. Once
+    ``pyvenv.cfg`` is removed the interpreter no longer discovers the base
+    Python's ``lib-dynload``, so the portable runtime must list its copied
+    ``stdlib/lib-dynload`` directory explicitly.
+    """
+    entries = [
+        str(portable_stdlib_dir.relative_to(runtime_dir)),
+        str(site_packages.relative_to(runtime_dir)),
+    ]
+    dynamic_modules_dir = portable_stdlib_dir / "lib-dynload"
+    if dynamic_modules_dir.is_dir():
+        entries.append(str(dynamic_modules_dir.relative_to(runtime_dir)))
+    return entries
 
 
 def make_portable_python_runtime(runtime_dir: Path) -> None:
