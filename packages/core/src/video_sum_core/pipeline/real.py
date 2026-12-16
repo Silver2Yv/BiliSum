@@ -88,6 +88,13 @@ _BILIBILI_HTTP_HEADERS = {
 
 _MIN_MINDMAP_TOP_LEVEL_BRANCHES = 3
 
+# Consecutive audio chunks overlap by this many seconds so words at the cut
+# points are not lost. It is added to every chunk after the first.
+_CHUNK_OVERLAP_SECONDS = 2
+# DashScope's synchronous ASR models accept recordings of up to 5 minutes.
+# Leave a safety margin for MP3 encoder padding, including the chunk overlap.
+_QWEN_SYNC_MAX_CHUNK_SECONDS = 290
+
 
 def _get_ytdlp_classes():
     global DownloadError, YoutubeDL
@@ -1311,7 +1318,18 @@ class RealPipelineRunner(PipelineRunner):
         )
 
         if model_name == FILETRANS_MODEL:
-            with httpx.Client(timeout=120) as client, audio_path.open("rb") as audio:
+            emit(
+                "transcribing",
+                58,
+                "正在上传音频并提交百炼异步转写任务",
+                {
+                    "provider": "multimodal",
+                    "model": model_name,
+                    "audio_size": audio_path.stat().st_size,
+                },
+            )
+            timeout = httpx.Timeout(connect=30.0, read=600.0, write=600.0, pool=30.0)
+            with httpx.Client(timeout=timeout) as client, audio_path.open("rb") as audio:
                 result = QwenAsr(client, base_url, model_name, api_key).transcribe_file(
                     audio, audio_path.suffix.lower()
                 )
@@ -1320,13 +1338,25 @@ class RealPipelineRunner(PipelineRunner):
             segments = result.segments or self._build_fallback_segments_from_transcript(
                 result.text, float(duration or 0)
             )
-            return result.text, segments
+            # Keep the timestamped transcript layout used by every other ASR path.
+            transcript = self._render_transcript_from_segments(segments)
+            emit(
+                "transcribing",
+                84,
+                f"转写完成，共整理 {len(segments)} 段",
+                {"provider": "multimodal", "segment_count": len(segments)},
+            )
+            return transcript, segments
 
         # Audio chunking config
         CHUNK_DURATION_SECONDS = max(30, int(self._settings.multimodal_asr_chunk_duration_seconds or 180))
         qwen_sync = model_name in SYNC_MODELS
         if qwen_sync:
-            CHUNK_DURATION_SECONDS = min(CHUNK_DURATION_SECONDS, 298)  # With overlap, at most 300s.
+            # Chunks after the first add the overlap back, so reserve room for it.
+            CHUNK_DURATION_SECONDS = min(
+                CHUNK_DURATION_SECONDS,
+                _QWEN_SYNC_MAX_CHUNK_SECONDS - _CHUNK_OVERLAP_SECONDS,
+            )
         total_duration = float(duration or 0)
         ffmpeg_exe = ffmpeg_location()
         ffprobe_exe = None
@@ -1363,10 +1393,14 @@ class RealPipelineRunner(PipelineRunner):
             except Exception:
                 total_duration = 0
 
-        # Determine if chunking is needed (> 6 minutes or file > 15MB)
+        # Determine if chunking is needed. Generic multimodal models keep the
+        # historical thresholds (> 6 minutes or > 15MB, with a 12MB request cap);
+        # Qwen sync models stay safely below DashScope's 5-minute request limit
+        # and its base64 payload limit.
         file_size = audio_path.stat().st_size
         max_single_chunk_bytes = (7 if qwen_sync else 12) * 1024 * 1024
-        needs_chunking = total_duration > (300 if qwen_sync else 360) or file_size > (
+        max_single_duration = _QWEN_SYNC_MAX_CHUNK_SECONDS if qwen_sync else 360
+        needs_chunking = total_duration > max_single_duration or file_size > (
             max_single_chunk_bytes if qwen_sync else 15 * 1024 * 1024
         )
         if needs_chunking and ffmpeg_exe is None:
@@ -1394,28 +1428,30 @@ class RealPipelineRunner(PipelineRunner):
 
             chunk_ext = chunk_path.suffix.lower()
             chunk_mime = mime_map.get(chunk_ext, "audio/wav")
-            chunk_b64 = "" if qwen_sync else base64.b64encode(chunk_data).decode("utf-8")
-            payload = {
-                "model": model_name,
-                "messages": [
-                    {
-                        "role": "user",
-                        "content": [
-                            {
-                                "type": "input_audio",
-                                "input_audio": {
-                                    "data": f"data:{chunk_mime};base64,{chunk_b64}",
+            payload: dict[str, object] = {}
+            if not qwen_sync:
+                chunk_b64 = base64.b64encode(chunk_data).decode("utf-8")
+                payload = {
+                    "model": model_name,
+                    "messages": [
+                        {
+                            "role": "user",
+                            "content": [
+                                {
+                                    "type": "input_audio",
+                                    "input_audio": {
+                                        "data": f"data:{chunk_mime};base64,{chunk_b64}",
+                                    },
                                 },
-                            },
-                            {
-                                "type": "text",
-                                "text": "请转录这段音频的全部文字内容，保持原文，不要修改",
-                            },
-                        ],
-                    }
-                ],
-                "max_completion_tokens": 4096,
-            }
+                                {
+                                    "type": "text",
+                                    "text": "请转录这段音频的全部文字内容，保持原文，不要修改",
+                                },
+                            ],
+                        }
+                    ],
+                    "max_completion_tokens": 4096,
+                }
 
             max_retries = max(0, int(self._settings.multimodal_asr_max_retries or 5))
             for attempt in range(max_retries):
@@ -1483,7 +1519,6 @@ class RealPipelineRunner(PipelineRunner):
             # starts 2s earlier so the model hears boundary audio in both
             # adjacent chunks.  This may produce slight duplication in the
             # merged transcript, which the LLM summariser can handle.
-            CHUNK_OVERLAP_SECONDS = 2
             num_chunks = max(1, int(-(-total_duration // CHUNK_DURATION_SECONDS)))  # ceil division
             emit(
                 "transcribing",
@@ -1497,8 +1532,8 @@ class RealPipelineRunner(PipelineRunner):
                     chunk_start = i * CHUNK_DURATION_SECONDS
                     chunk_duration = CHUNK_DURATION_SECONDS
                     if i > 0:
-                        chunk_start -= CHUNK_OVERLAP_SECONDS
-                        chunk_duration += CHUNK_OVERLAP_SECONDS
+                        chunk_start -= _CHUNK_OVERLAP_SECONDS
+                        chunk_duration += _CHUNK_OVERLAP_SECONDS
                     chunk_path = Path(tmpdir) / f"chunk_{i:03d}.mp3"
 
                     # Re-encode to MP3 for reliable splitting and smaller file size

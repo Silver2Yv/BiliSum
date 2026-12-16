@@ -3179,7 +3179,7 @@ export function SettingsPage({
                     <label className="settings-input-group" ref={registerFocusTarget("multimodal_asr_model") as (node: HTMLLabelElement | null) => void}>
                       <span className="settings-input-label">多模态 ASR 模型</span>
                       <input className="settings-input-field" value={form.multimodal_asr_model} onChange={(e) => updateForm({ ...form, multimodal_asr_model: e.target.value })} placeholder="mimo-v2-omni" />
-                      <span className="settings-input-caption">百炼专用模型：qwen-audio-3.1-asr-flash、qwen-audio-3.1-asr-flash-filetrans、qwen3-asr-flash。</span>
+                      <span className="settings-input-caption">OpenAI 兼容多模态模型（如 mimo-v2-omni）填写模型名；百炼专用模型可用 qwen-audio-3.1-asr-flash、qwen-audio-3.1-asr-flash-filetrans、qwen3-asr-flash。</span>
                     </label>
                     <label className="settings-input-group" ref={registerFocusTarget("multimodal_asr_chunk_duration_seconds") as (node: HTMLLabelElement | null) => void}>
                       <span className="settings-input-label">多模态切片时长（秒）</span>

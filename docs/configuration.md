@@ -75,7 +75,7 @@ VIDEO_SUM_YTDLP_COOKIES_FILE=
 | `VIDEO_SUM_FUNASR_VAD_MODEL` / `_PUNC_MODEL` / `_SPK_MODEL` / `_HOTWORD` | 见默认 | VAD / 标点 / 说话人 / 热词 |
 | `VIDEO_SUM_PREFER_BILIBILI_SUBTITLE` | `true` | 优先 B 站字幕 |
 
-在支持百炼千问 ASR 的版本中，选择「多模态 ASR」并填写百炼业务空间域名、对应的 API Key 和模型 ID。可选 `qwen-audio-3.1-asr-flash`（同步）、`qwen-audio-3.1-asr-flash-filetrans`（异步，音频会上传至百炼临时存储）或 `qwen3-asr-flash`（OpenAI 兼容）。填写域名即可，BiliSum 会按模型选择接口。先点击「测试 ASR 是否可用」，通过后再保存。
+选择「多模态 ASR」即可调用百炼千问 ASR：Base URL 填写百炼业务空间域名（也可带 `/api/v1` 或 `/compatible-mode/v1` 后缀，BiliSum 会按模型自动归一化并选择接口），API Key 填写对应地域的百炼 API Key。模型可选 `qwen-audio-3.1-asr-flash`（同步）、`qwen-audio-3.1-asr-flash-filetrans`（异步，整段音频会上传至百炼临时存储）或 `qwen3-asr-flash`（OpenAI 兼容）。同步模型超过 5 分钟的音频会自动切片；建议先点击「测试 ASR 是否可用」验证连通性后再保存。
 
 ### LLM 摘要
 

@@ -629,12 +629,14 @@ def _probe_multimodal_asr(settings: ServiceSettings) -> dict[str, object]:
 
 
 def _probe_qwen_asr(base_url: str, model: str, api_key: str) -> dict[str, object]:
-    _, audio, mime_type = load_builtin_asr_test_audio()
+    audio_name, audio, mime_type = load_asr_test_audio()
+    suffix = Path(audio_name).suffix.lower() or ".wav"
     try:
-        with httpx.Client(timeout=30) as client:
+        timeout = httpx.Timeout(connect=20.0, read=90.0, write=90.0, pool=20.0)
+        with httpx.Client(timeout=timeout) as client:
             qwen = QwenAsr(client, base_url, model, api_key)
             if model == FILETRANS_MODEL:
-                transcript = qwen.transcribe_file(io.BytesIO(audio), ".wav", wait_seconds=60).text
+                transcript = qwen.transcribe_file(io.BytesIO(audio), suffix, wait_seconds=60).text
             else:
                 transcript = qwen.transcribe_audio(audio, mime_type)
         if not transcript:
